@@ -1,0 +1,204 @@
+=====================================================================
+ PRACTICAL GENETICS WITH PLINK AND R
+ DAY 2 GUIDE · Runs of homozygosity, breed differences, GWAS
+=====================================================================
+ Same conventions as Day 1:  $ terminal · GIVES · MEANS · EXPECT ·
+ >>> R = switch to RStudio and run the script named · Q = results log
+ Start in the course folder:
+  $ cd ~/genomics_practical
+    (Windows/WSL: cd /mnt/c/Users/<your Windows name>/Documents/genomics_practical)
+  $ ls results/breeds4_qc.* results/pruned.* results/pca.*
+  If anything is missing, redo Day 1 Parts 7 to 9.
+
+=====================================================================
+ PART 1 · RECAP                                             (10 min)
+=====================================================================
+  $ wc -l results/breeds4_qc.fam results/breeds4_qc.bim
+  $ awk '{print $1}' results/breeds4_qc.fam | sort | uniq -c
+  Everyone must have the same numbers (Day 1 checkpoint).
+
+=====================================================================
+ PART 2 · RUNS OF HOMOZYGOSITY (ROH)                        (50 min)
+=====================================================================
+ A ROH is a long stretch where an animal is homozygous at every SNP:
+ it received the same piece of chromosome from its sire and its dam,
+ both copies from a common ancestor.
+   long ROH (over 8 Mb)  -> common ancestor a few generations ago
+   short ROH (1-4 Mb)    -> common ancestor long ago
+   F_ROH = total ROH length / length of the autosomes = genomic inbreeding
+ Use ALL clean SNPs (not the pruned set: pruning would break the runs).
+
+2.1  Write the clean data as PED/MAP for R (detectRUNS reads PED/MAP)
+  $ plink --bfile results/breeds4_qc --cow --recode --out results/breeds4_qc
+  GIVES: results/breeds4_qc.ped and .map (about 33,150 SNPs)
+
+2.2  ROH with PLINK, to compare with R
+  $ plink --bfile results/breeds4_qc --cow --homozyg --homozyg-kb 1000 --homozyg-snp 15 --homozyg-density 100 --homozyg-gap 1000 --homozyg-window-snp 15 --homozyg-window-het 1 --homozyg-window-missing 1 --out results/roh
+  --homozyg-kb 1000          a ROH is at least 1 Mb long
+  --homozyg-snp 15           ... and holds at least 15 SNPs
+  --homozyg-density 100      at least 1 SNP per 100 kb
+  --homozyg-gap 1000         a gap over 1 Mb between SNPs breaks it
+  --homozyg-window-het 1     1 heterozygous call allowed (genotyping errors)
+  --homozyg-window-missing 1 1 missing call allowed
+  GIVES: roh.hom (one line per ROH: animal, CHR, POS1, POS2, KB, NSNP)
+         roh.hom.indiv (per animal: NSEG = number, KB = total length)
+  $ sort -k5,5gr results/roh.hom.indiv | head -6
+  MEANS: the animals with most of their genome in ROH
+
+  >>> R · scripts/04_roh_detectRUNS.R
+      detectRUNS finds the ROH again in R (same settings: at least 15 SNPs
+      and 1 Mb, 1 heterozygous and 1 missing SNP allowed), then:
+        d2_01  F_ROH per breed
+        d2_02  number of ROH against total ROH length per animal
+        d2_03  ROH per length class (1-2, 2-4, 4-8, 8-16, >16 Mb)
+        d2_04  every ROH of every animal along each chromosome
+        d2_05  % of animals in a ROH at each SNP, per chromosome and breed
+        d2_06  ROH "Manhattan" plot per breed: peaks = ROH islands
+        d2_07  F_ROH from PLINK against detectRUNS
+      Tables: results/tables/froh_per_breed.csv, roh_islands.csv,
+              roh_summary_ROH_count.csv ...
+
+  How to read it
+   F_ROH high          small effective population, intense use of few sires
+   many long ROH       recent inbreeding
+   many short, few long old bottleneck, little recent inbreeding
+   ROH island          a region homozygous in most animals of a breed:
+                       a possible signature of selection
+   Generations to the common ancestor ~ 100 / (2 x ROH length in Mb):
+   16 Mb ~ 3 generations, 4 Mb ~ 12, 1 Mb ~ 50
+
+  Q1  Which breed has the highest F_ROH? Same breed as the highest F (Day 1)?
+  Q2  Which breed has the most long ROH (over 8 Mb)? What does that say?
+  Q3  Name one ROH island: breed, chromosome, position.
+
+=====================================================================
+ PART 3 · HOW DIFFERENT ARE THE BREEDS?                     (30 min)
+=====================================================================
+3.1  Fst for all six pairs (one line, copy it whole)
+  $ echo "pop1 pop2 Fst" > results/fst_pairs.txt; for P in "HOL GUEL" "HOL ZFU" "HOL ANKW" "GUEL ZFU" "GUEL ANKW" "ZFU ANKW"; do set -- $P; printf "%s\n%s\n" $1 $2 > results/pair.txt; plink --bfile results/breeds4_qc --cow --keep-fam results/pair.txt --fst --within results/clusters.txt --out results/fst_$1_$2 > /dev/null; echo "$1 $2 $(grep 'Weighted Fst' results/fst_$1_$2.log | awk '{print $NF}')" >> results/fst_pairs.txt; done
+  $ cat results/fst_pairs.txt
+  GIVES: fst_pairs.txt (one Fst per pair) and fst_<pair>.fst (Fst of
+         every SNP, used in Option B)
+  MEANS: Fst = share of genetic variation that lies BETWEEN two breeds.
+         0-0.05 little · 0.05-0.15 moderate · 0.15-0.25 great ·
+         above 0.25 very great differentiation (Wright).
+         Raised by long separation, small populations, no gene flow;
+         lowered by crossbreeding. Pairs with Ankole rest on 5 animals.
+
+3.2  Genetic distance between all animals
+  $ plink --bfile results/pruned --cow --distance square 1-ibs --out results/dist
+  GIVES: dist.mdist (108 x 108 matrix of 1 - IBS), dist.mdist.id
+  MEANS: 0 = identical genotypes; larger = more different
+
+3.3  Close relatives
+  $ plink --bfile results/pruned --cow --genome --min 0.2 --out results/rel
+  GIVES: rel.genome: pairs with PI_HAT > 0.2
+  MEANS: PI_HAT ~1 same animal twice · ~0.5 parent-offspring or full sibs
+         · ~0.25 half-sibs (reliable only inside a breed)
+
+  >>> R · scripts/05_fst_distance_plots.R
+      d2_09 Fst heatmap · d2_10 distance tree of all animals ·
+      d2_11 related pairs · results/tables/fst_pairs.csv
+
+  Q4  Rank the six pairs from most alike to most distinct. Does the order
+      match the PCA?
+  Q5  Is Ankole closer to White Fulani or to Holstein? Why?
+
+=====================================================================
+ PART 4 · CHOOSE ONE: OPTION A (GWAS) OR OPTION B (Fst scan)  (50 min)
+=====================================================================
+
+---------------------------------------------------------------------
+ OPTION A · GWAS FOR A SIMULATED MILK-YIELD TRAIT
+---------------------------------------------------------------------
+ The teacher made data/pheno_milk.txt before class:
+   milk = breed mean + 500 kg x (copies of A1 at ONE hidden causal SNP)
+          + random noise
+ "Causal" = the SNP that truly changes the trait. Your job: find it.
+
+4A.1  Check the phenotype file
+  $ head -5 data/pheno_milk.txt
+  GIVES: FID IID milk   (-9 = missing)
+  $ awk 'NR==FNR {g[$1" "$2]; next} FNR>1 && !(($1" "$2) in g)' results/breeds4_qc.fam data/pheno_milk.txt | wc -l
+  EXPECT: 0   MEANS: every record matches an animal (PLINK joins on FID+IID)
+
+4A.2  A breed covariate file (1 = this breed, 0 = not; Holstein = reference)
+  $ awk '{print $1, $2, ($1=="GUEL"), ($1=="ZFU"), ($1=="ANKW")}' results/breeds4_qc.fam > results/breed_covar.txt
+  $ head -3 results/breed_covar.txt
+
+4A.3  Three GWAS runs
+  Run 1, no correction:
+  $ plink --bfile results/breeds4_qc --cow --allow-no-sex --pheno data/pheno_milk.txt --pheno-name milk --linear --adjust --out results/gwas_noPC
+  Run 2, first 3 principal components as covariates:
+  $ plink --bfile results/breeds4_qc --cow --allow-no-sex --pheno data/pheno_milk.txt --pheno-name milk --covar results/pca.eigenvec --covar-number 1-3 --linear hide-covar --adjust --out results/gwas_PC3
+  Run 3, breed as covariate:
+  $ plink --bfile results/breeds4_qc --cow --allow-no-sex --pheno data/pheno_milk.txt --pheno-name milk --covar results/breed_covar.txt --linear hide-covar --adjust --out results/gwas_breed
+  --linear    for every SNP: milk = intercept + b x genotype (0,1,2) + covariates
+  hide-covar  report only the SNP effect
+  --adjust    lambda in the log + .adjusted file sorted by p-value
+  GIVES: gwas_*.assoc.linear (CHR SNP BP A1 TEST NMISS BETA STAT P)
+  $ grep lambda results/gwas_noPC.log results/gwas_PC3.log results/gwas_breed.log
+  EXPECT (tested on these genotypes): lambda about 20 without correction,
+         about 1.5-1.7 with 3 PCs, about 1.0 with breed
+  $ head -6 results/gwas_breed.assoc.linear.adjusted
+  MEANS: lambda = how inflated the tests are (1 = as expected by chance).
+         Holstein gives about 8,000 kg, the African breeds about 1,000 kg,
+         so every SNP whose frequency differs between breeds "explains"
+         milk (Run 1). PCs remove most of it (Run 2). With four distinct
+         breeds and huge breed differences, fitting breed itself removes
+         it completely (Run 3): the true signal stands alone.
+
+4A.4  Genotypes at the top SNP, for a plot of milk by genotype
+  $ awk 'NR==2 {print $2}' results/gwas_breed.assoc.linear.adjusted > results/top_snp.txt
+  $ plink --bfile results/breeds4_qc --cow --extract results/top_snp.txt --recode A --out results/top_snp
+
+  >>> R · scripts/06_gwas_plots.R
+      d2_12 milk per breed · d2_13, d2_14, d2_14b Manhattan plots of the
+      three runs · d2_15 QQ plots · d2_16 milk by genotype at the top SNP
+      Tables: gwas_lambda.csv, gwas_top_hits.csv
+
+4A.5  The gene detective
+  Take CHR and BP of the top SNP. Open Ensembl, choose the cattle genome
+  UMD3.1 (archive) or convert the position to ARS-UCD1.2, go to that
+  position and list the genes within about 500 kb.
+  Q6  Top SNP, chromosome, position, p-value? Above Bonferroni?
+  Q7  Which gene is there? Is it known for milk?
+  Q8  Why did lambda fall from Run 1 to Run 3?
+  Note: a GWAS finds SNPs ASSOCIATED with the trait; the causal variant is
+  the top SNP or a neighbour in LD with it.
+
+---------------------------------------------------------------------
+ OPTION B · WHERE IN THE GENOME DO TWO BREEDS DIFFER MOST? (Fst scan)
+ Simpler: no phenotype needed. Uses the files from Part 3.1.
+---------------------------------------------------------------------
+  $ head -5 results/fst_HOL_ZFU.fst
+  GIVES: CHR SNP POS NMISS FST, the Fst of every SNP between Holstein
+         and White Fulani
+  $ sort -k5,5gr results/fst_HOL_ZFU.fst | head -10
+  MEANS: SNPs near 1 = the two breeds carry different alleles there.
+         Many neighbouring high-Fst SNPs = a region shaped by selection
+         (or drift) in one of the breeds, e.g. adaptation to heat,
+         disease or dairy selection.
+
+  >>> R · scripts/07_fst_scan_plots.R   (set pair <- "HOL_ZFU" or another)
+      d2_17 Manhattan plot of Fst (10-SNP windows), line = top 1%
+      Table: fst_scan_top_HOL_ZFU.csv
+  Q6B Which chromosome has the strongest peak? Which genes are there?
+
+=====================================================================
+ PART 5 · WRAP-UP: MINI-REPORT (2 pages)                    (15 min)
+=====================================================================
+  1 QC table (qc_table.csv)            4 F_ROH and ROH classes per breed
+  2 PCA plot + 2 sentences             5 Fst table, most alike/distinct
+  3 Ho, He, F per breed                6 GWAS (lambda, top SNP, gene) OR
+                                         Fst scan (top region, genes)
+  All figures are in plots/png (slides), plots/jpg, plots/pdf (print).
+
+=====================================================================
+ COMMON ERRORS (DAY 2)
+=====================================================================
+  --pheno-name needs a header          first line of the file: FID IID milk
+  "No phenotypes present"              IDs do not match the .fam (4A.1)
+  detectRUNS cannot find the PED       run 2.1 first (--recode)
+  "Weighted Fst" missing in the log    wrong codes in pair.txt or no clusters.txt
+  manhattan(): "CHR not numeric"       you read the wrong file; check the path

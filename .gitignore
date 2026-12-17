@@ -1,0 +1,21 @@
+# Genotype and phenotype files: shared by the teacher, not public
+data/*
+!data/README.md
+
+# Everything PLINK and R produce while you work
+results/*
+!results/.gitkeep
+plots/*
+!plots/.gitkeep
+
+# Teacher-only files (answer keys, the simulation of the milk trait)
+teacher/
+
+# R and RStudio
+.Rhistory
+.RData
+.Rproj.user/
+
+# PLINK program file, if you put it in the course folder
+plink
+plink.exe

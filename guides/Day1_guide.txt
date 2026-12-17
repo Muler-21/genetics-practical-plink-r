@@ -1,0 +1,361 @@
+=====================================================================
+ PRACTICAL GENETICS WITH PLINK AND R
+ DAY 1 GUIDE · Installation, files, quality control, diversity, PCA
+=====================================================================
+
+HOW TO READ THIS GUIDE
+  $ command      type it in the Ubuntu terminal (do not type the $)
+  GIVES          the files or screen output the command produces
+  MEANS          how to read the result
+  EXPECT         the numbers you should get with breeds4 (approximate;
+                 compare with your neighbour)
+  >>> R          stop here, switch to RStudio and run the R script named
+  Q              a question for your results log
+
+THE DATA: breeds4.ped + breeds4.map
+  108 cattle, 44,801 SNPs (Illumina BovineSNP50), positions on UMD3.1
+  Column 1 of the PED (family ID) = breed code:
+    HOL  Holstein       European taurine        59 animals
+    GUEL Brown Atlas    North African taurine   24 animals
+    ZFU  White Fulani   West African zebu       20 animals
+    ANKW Ankole         East African sanga       5 animals
+
+=====================================================================
+ PART 0 · INSTALL EVERYTHING (before Day 1, about 30 minutes)
+=====================================================================
+
+0.1  A Linux terminal
+  Windows 10/11 : open PowerShell as administrator and type
+                    wsl --install
+                  restart, then open "Ubuntu" from the Start menu and
+                  choose a user name and password.
+                  Your Windows drives are inside Ubuntu at /mnt/c, /mnt/d
+  Ubuntu        : open Terminal (Ctrl+Alt+T)
+  macOS         : open Terminal (Applications > Utilities)
+
+0.2  PLINK 1.9
+  Download from https://www.cog-genomics.org/plink/1.9/
+    Linux 64-bit (also for Windows WSL) or macOS 64-bit -> a .zip file
+  $ cd ~/Downloads        (Windows/WSL: cd /mnt/c/Users/<your Windows name>/Downloads)
+  $ unzip plink_linux_x86_64_*.zip plink        (macOS: plink_mac_*.zip)
+  $ chmod +x plink
+  $ sudo mv plink /usr/local/bin/
+  $ plink --version
+  EXPECT: PLINK v1.90b... 64-bit
+  (no unzip?  $ sudo apt install unzip zip)
+  macOS only, if blocked:  $ xattr -d com.apple.quarantine /usr/local/bin/plink
+  Without sudo: keep plink in your course folder and type ./plink
+  instead of plink everywhere in this guide.
+
+0.3  R and RStudio
+  R       : https://cran.r-project.org  (Windows, macOS)
+            Ubuntu:  $ sudo apt update && sudo apt install r-base r-base-dev
+  RStudio : https://posit.co/download/rstudio-desktop/
+  On Windows, install R and RStudio in Windows (not inside Ubuntu).
+
+0.4  R packages (once; every R script also installs what it needs)
+  In the RStudio Console:
+  > install.packages(c("data.table", "ggplot2", "qqman", "detectRUNS"))
+  data.table reads big tables fast · ggplot2 draws the figures ·
+  qqman draws Manhattan and QQ plots · detectRUNS finds runs of homozygosity
+  Test: open scripts/00_setup.R, change the setwd() line to your folder and
+  run it (Ctrl+Shift+Enter). It must end with "Setup OK".
+
+  Every R script is self-contained and built the same way:
+    STEP 1  setwd("...")   set the course folder  <- change this line ONCE per script
+    STEP 2  install (only if missing) and load the packages it needs
+    STEP 3  make plots/png, plots/jpg, plots/pdf, results/tables, breed colours,
+            and save_plot() = saves each figure as PNG + JPG (300 dpi) + PDF
+    STEP 4+ read the PLINK output, draw the plots, save the tables
+  Every line ends with a # comment that says what it does.
+
+=====================================================================
+ PART 1 · THE SHELL: FOLDERS AND PATHS                     (20 min)
+=====================================================================
+
+1.1  $ pwd
+  GIVES: the folder you are in (print working directory)
+1.2  $ ls -lh
+  GIVES: the files here, with sizes (-l long list, -h human sizes)
+
+1.3  Make the course folder
+  Ubuntu / macOS:
+  $ mkdir -p ~/genomics_practical/{data,results,plots,scripts}
+  $ cd ~/genomics_practical
+  Windows (WSL): put it in Documents on C: so RStudio in Windows sees it too
+  $ mkdir -p /mnt/c/Users/<your Windows name>/Documents/genomics_practical/{data,results,plots,scripts}
+  $ cd /mnt/c/Users/<your Windows name>/Documents/genomics_practical
+  $ pwd
+  MEANS: data/ = files you receive (never change them) · results/ =
+         everything PLINK writes · plots/ = figures from R ·
+         scripts/ = the R scripts (copy them here from the course zip)
+
+1.4  Paths
+  Absolute path: starts at /       e.g. /home/ana/genomics_practical/data
+  Relative path: starts where you are   e.g. data/breeds4.ped
+  ~ = your home folder   .. = one folder up   . = this folder
+  $ cd data ; pwd ; cd .. ; pwd
+
+1.5  Find and copy the data
+  $ find ~ /mnt/c/Users -name "breeds4.ped" 2>/dev/null
+  $ cp <the folder you found>/breeds4.ped <same folder>/breeds4.map data/
+  $ ls -lh data/
+  EXPECT: breeds4.ped about 19 MB, breeds4.map about 1.3 MB
+
+=====================================================================
+ PART 2 · LOOK INSIDE THE FILES                            (15 min)
+=====================================================================
+
+2.1  $ wc -l data/breeds4.ped data/breeds4.map
+  GIVES: number of lines   EXPECT: 108 (animals) and 44801 (SNPs)
+2.2  $ head -3 data/breeds4.map
+  GIVES: the first 3 SNPs
+2.3  $ head -3 data/breeds4.ped | cut -d' ' -f1-16
+  GIVES: 6 animal columns + the first 5 SNPs (10 allele columns) of 3 animals
+  Never  cat  a PED file: one line has 89,608 columns.
+2.4  $ awk '{print $1}' data/breeds4.ped | sort | uniq -c
+  GIVES: animals per breed   EXPECT: 5 ANKW, 24 GUEL, 59 HOL, 20 ZFU
+2.5  $ awk '{print $5}' data/breeds4.ped | sort | uniq -c
+  GIVES: sex codes   EXPECT: 49 x 0 (unknown), 54 x 1 (male), 5 x 2 (female)
+2.6  $ awk 'NR==1 {print NF}' data/breeds4.ped
+  EXPECT: 89608 = 6 + 2 x 44801
+2.7  $ awk '{print $1}' data/breeds4.map | sort -n | uniq -c
+  GIVES: SNPs per chromosome: 1 to 29, from 3,000 on chr 1 to 733 on chr 25
+
+  Q1  How many animals, SNPs and animals per breed?
+
+=====================================================================
+ PART 3 · THE PED AND MAP STRUCTURE                        (15 min)
+=====================================================================
+  MAP: one line per SNP, 4 columns
+    1  chromosome          1
+    2  SNP name            Hapmap43437-BTA-101873
+    3  genetic distance    0 (cM; 0 = not given)
+    4  position (bp)       135098 (on the UMD3.1 genome build)
+  PED: one line per animal
+    1 family ID (here = breed) · 2 animal ID · 3 sire · 4 dam
+    5 sex (1 male, 2 female, 0 unknown) · 6 phenotype (-9 = missing)
+    7 onwards: two alleles per SNP, in MAP order; 0 0 = missing
+  Link: MAP line k = PED columns 5+2k and 6+2k
+    e.g. SNP 3 (ARS-BFGL-NGS-19289) = PED columns 11 and 12
+
+  Q2  What is the genotype of the first animal at SNP 1, 2 and 3?
+  Q3  Which PED columns hold SNP 10?  (answer: 25 and 26)
+
+=====================================================================
+ PART 4 · TEXT TO BINARY: BED, BIM, FAM                    (20 min)
+=====================================================================
+4.1  $ plink --file data/breeds4 --cow --make-bed --out results/breeds4
+  --file     read the TEXT pair data/breeds4.ped + .map
+  --cow      cattle chromosomes (29 autosomes + X, Y, MT)
+  --make-bed write BINARY files
+  --out      name of the output files
+  GIVES: results/breeds4.bed, .bim, .fam, .log (and .nosex: animals of
+         unknown sex)
+  EXPECT in the log: 44801 variants, 108 cattle, genotyping rate 0.958
+  MEANS: 0.958 = 4.2% of all genotypes are missing. Part 7 shows why.
+
+4.2  Look at each file
+  $ head -3 results/breeds4.fam
+    MEANS: the 6 animal columns of the PED
+  $ head -3 results/breeds4.bim
+    MEANS: the MAP + allele 1 (A1, usually the minor allele) + allele 2
+  $ od -An -tx1 -N 8 results/breeds4.bed
+    EXPECT: 6c 1b 01 ...  MEANS: the BED "magic number", then genotypes
+    coded in 2 bits: 00 = hom A1, 10 = het, 11 = hom A2, 01 = missing.
+    One byte holds 4 animals: one SNP = ceiling(108/4) = 27 bytes.
+
+4.3  $ ls -lh data/breeds4.ped results/breeds4.bed
+  EXPECT: about 19 MB against 1.2 MB (3 + 27 x 44,801 bytes)
+  MEANS: same genotypes, 16 times smaller and much faster to read.
+  From now on every command uses --bfile (binary input).
+
+=====================================================================
+ PART 5 · --recode: THE SAME DATA IN OTHER FORMATS          (15 min)
+=====================================================================
+5.1  $ plink --bfile results/breeds4 --cow --recode --out results/breeds4_back
+  GIVES: breeds4_back.ped/.map   MEANS: back to text, nothing changed
+  $ diff data/breeds4.map results/breeds4_back.map && echo "MAP identical"
+5.2  $ plink --bfile results/breeds4 --cow --recode 12 --out results/breeds4_12
+  GIVES: PED with alleles written 1 and 2 instead of letters
+5.3  $ plink --bfile results/breeds4 --cow --recode A --out results/breeds4_A
+  GIVES: breeds4_A.raw: one row per animal, one column per SNP,
+         0 / 1 / 2 = copies of allele A1, NA = missing
+  MEANS: the format R and machine learning tools use
+  $ head -3 results/breeds4_A.raw | cut -d' ' -f1-9
+5.4  $ plink --bfile results/breeds4 --cow --recode vcf --out results/breeds4_vcf
+  GIVES: breeds4_vcf.vcf, the standard format of sequencing data
+  $ grep -v "^##" results/breeds4_vcf.vcf | head -3 | cut -f1-12
+  MEANS: --recode never changes a genotype, only how it is written.
+
+  Common error:  "-- out" or "--re code" with a space ->
+                 Error: Unrecognized flag ('--')
+
+=====================================================================
+ PART 6 · SUBSETTING                                        (15 min)
+=====================================================================
+6.1  Keep two breeds
+  $ printf "HOL\nZFU\n" > results/keep_HOL_ZFU.txt
+  $ plink --bfile results/breeds4 --cow --keep-fam results/keep_HOL_ZFU.txt --make-bed --out results/HOL_ZFU
+  $ awk '{print $1}' results/HOL_ZFU.fam | sort | uniq -c
+  EXPECT: 59 HOL, 20 ZFU
+  MEANS: --keep-fam keeps whole families; our family ID is the breed.
+6.2  Remove one breed
+  $ printf "ANKW\n" > results/drop_ANKW.txt
+  $ plink --bfile results/breeds4 --cow --remove-fam results/drop_ANKW.txt --make-bed --out results/no_ANKW
+  EXPECT: 103 cattle
+6.3  Keep single animals (2 columns: family ID, animal ID)
+  $ awk '$1=="GUEL" {print $1, $2}' results/breeds4.fam | head -10 > results/keep_10GUEL.txt
+  $ plink --bfile results/breeds4 --cow --keep results/keep_10GUEL.txt --make-bed --out results/GUEL10
+6.4  Keep a chromosome, or a region
+  $ plink --bfile results/breeds4 --cow --chr 14 --make-bed --out results/chr14
+  $ plink --bfile results/breeds4 --cow --chr 14 --from-bp 1000000 --to-bp 3000000 --make-bed --out results/chr14_region
+  EXPECT: 1398 SNPs on chr 14
+  Q4  How many SNPs between 1 and 3 Mb on chr 14?
+
+=====================================================================
+ PART 7 · QUALITY CONTROL                                   (40 min)
+=====================================================================
+7.1  A cluster file: animal -> breed (used by every --within)
+  $ awk '{print $1, $2, $1}' results/breeds4.fam > results/clusters.txt
+  GIVES: 3 columns: family ID, animal ID, breed
+
+7.2  LOOK before you filter
+  $ plink --bfile results/breeds4 --cow --missing --freq --hardy --out results/raw
+  GIVES: raw.imiss  missing per ANIMAL (column F_MISS)
+         raw.lmiss  missing per SNP    (column F_MISS)
+         raw.frq    minor allele frequency per SNP (column MAF)
+         raw.hwe    Hardy-Weinberg test per SNP (O(HET), E(HET), P)
+  $ plink --bfile results/breeds4 --cow --missing --within results/clusters.txt --out results/raw_breed
+  GIVES: raw_breed.lmiss: missingness of every SNP in every breed
+  $ awk 'NR>1 && $7==1 {n[$3]++} END {for (b in n) print b, n[b]}' results/raw_breed.lmiss
+  EXPECT: ZFU about 6,869 and ANKW about 6,872 SNPs never genotyped;
+          GUEL 7; HOL none
+  MEANS: White Fulani and Ankole were typed on another version of the
+         chip, which lacks about 6,870 of these SNPs.
+  $ awk 'NR>1 && $6>0.10' results/raw.imiss | wc -l
+  EXPECT: 25 animals with more than 10% missing (all ZFU and ANKW)
+
+7.3  What each filter means
+  --geno 0.10  remove SNPs missing in more than 10% of animals
+               (a SNP that failed often is a bad assay)
+  --mind 0.10  remove animals missing more than 10% of SNPs
+               (poor DNA or a failed sample)
+  --maf  0.05  remove SNPs whose rarer allele is below 5%
+               (too little variation to be informative)
+  --hwe 1e-6   remove SNPs far from Hardy-Weinberg proportions INSIDE a
+               breed (usually a genotyping error)
+
+7.4  ORDER MATTERS: --geno before --mind
+  If --mind came first, the 25 African animals would be removed,
+  only because their chip lacked 6,870 SNPs. Removing those SNPs first
+  (--geno) brings their missingness down to about 1-2%, and they stay.
+  $ plink --bfile results/breeds4  --cow --geno 0.10 --make-bed --out results/qc1_geno
+  EXPECT: 7,376 variants removed, 37,425 left
+  $ plink --bfile results/qc1_geno --cow --mind 0.10 --make-bed --out results/qc2_mind
+  EXPECT: 0 cattle removed, 108 left
+  $ plink --bfile results/qc2_mind --cow --maf 0.05 --make-bed --out results/qc3_maf
+  EXPECT: about 4,264 variants removed (1,157 of them monomorphic),
+          about 33,161 left
+
+7.5  HWE inside each breed (Ankole: 5 animals, too few to test)
+  $ printf "HOL\n" > results/HOL.txt ; printf "GUEL\n" > results/GUEL.txt
+  $ printf "ZFU\n" > results/ZFU.txt ; printf "ANKW\n" > results/ANKW.txt
+  $ plink --bfile results/qc3_maf --cow --keep-fam results/HOL.txt  --hardy --out results/hwe_HOL
+  $ plink --bfile results/qc3_maf --cow --keep-fam results/GUEL.txt --hardy --out results/hwe_GUEL
+  $ plink --bfile results/qc3_maf --cow --keep-fam results/ZFU.txt  --hardy --out results/hwe_ZFU
+  $ awk 'FNR>1 && $9!="NA" && $9<1e-6 {print $2}' results/hwe_HOL.hwe results/hwe_GUEL.hwe results/hwe_ZFU.hwe | sort -u > results/hwe_fail.txt
+  $ wc -l results/hwe_fail.txt
+  EXPECT: only a handful of SNPs (about 7)
+  MEANS: inside a breed, extreme deviations point to genotyping errors.
+         Pooled over breeds, thousands would "fail" only because breeds
+         differ (Wahlund effect): never test HWE on mixed breeds.
+  $ plink --bfile results/qc3_maf --cow --exclude results/hwe_fail.txt --make-bed --out results/breeds4_qc
+
+7.6  Record the result
+  $ grep -h -E "removed|remaining|pass filters" results/qc*.log results/breeds4_qc.log
+  $ wc -l results/breeds4_qc.fam results/breeds4_qc.bim
+  EXPECT: 108 animals, about 33,150 SNPs = the clean dataset
+
+  >>> R · open RStudio, open scripts/01_qc_plots.R, set your folder in STEP 1, run it
+      Plots d1_01 ... d1_06 (missingness per animal and per breed, MAF,
+      HWE pooled vs per breed, QC steps, animals per breed) and
+      results/tables/qc_table.csv.
+
+  Q5  Which filter removed most SNPs, and why?
+  Q6  What would have happened with --mind before --geno?
+
+=====================================================================
+ PART 8 · GENETIC DIVERSITY INSIDE EACH BREED               (20 min)
+=====================================================================
+8.1  Cluster file for the clean data
+  $ awk '{print $1, $2, $1}' results/breeds4_qc.fam > results/clusters.txt
+8.2  Allele frequency per breed
+  $ plink --bfile results/breeds4_qc --cow --freq --within results/clusters.txt --out results/freq_breed
+  GIVES: freq_breed.frq.strat: per SNP per breed (CLST) the frequency of A1
+  MEANS: R counts polymorphic SNPs (PN) and the mean MAF per breed
+8.3  Ho and He per breed (one --hardy per breed)
+  $ for B in HOL GUEL ZFU ANKW; do plink --bfile results/breeds4_qc --cow --keep-fam results/$B.txt --hardy --out results/div_$B; done
+  GIVES: div_<breed>.hwe: O(HET) = Ho and E(HET) = He for every SNP
+  MEANS: Ho = heterozygosity the animals carry; He = 2pq, what the allele
+         frequencies predict. Ho < He: inbreeding or substructure.
+8.4  LD pruning: keep roughly independent SNPs
+  $ plink --bfile results/breeds4_qc --cow --indep-pairwise 50 5 0.2 --out results/prune
+  MEANS: windows of 50 SNPs, moved 5 SNPs at a time; of every pair with
+         r2 > 0.2 one SNP is dropped. prune.prune.in = SNPs to keep.
+  $ wc -l results/prune.prune.in
+  $ plink --bfile results/breeds4_qc --cow --extract results/prune.prune.in --make-bed --out results/pruned
+8.5  Inbreeding coefficient F per animal
+  $ plink --bfile results/pruned --cow --het --out results/het
+  GIVES: het.het: O(HOM), E(HOM), N(NM), F
+  MEANS: F = (O(HOM) - E(HOM)) / (N - E(HOM)). F > 0: more homozygous
+         than expected (inbreeding); F < 0: more heterozygous (admixed).
+
+  >>> R · scripts/02_diversity_plots.R
+      Plots d1_07 ... d1_10 (Ho and He, polymorphic SNPs, MAF per breed,
+      F per animal) and results/tables/diversity_table.csv.
+      Careful: the chip was designed on taurine breeds, so zebu breeds
+      look less diverse than they are; Ankole has only 5 animals.
+
+  Q7  Which breed is most diverse (He)? Which has the highest F?
+
+=====================================================================
+ PART 9 · PCA: POPULATION STRUCTURE                         (20 min)
+=====================================================================
+9.1  $ plink --bfile results/pruned --cow --pca 20 --out results/pca
+  GIVES: pca.eigenvec: FID, IID, PC1 ... PC20 (no header)
+         pca.eigenval: the variance of each PC
+  MEANS: each PC is a direction of genetic variation; PC1 carries most.
+  EXPECT (pattern): PC1 separates Holstein from White Fulani, with Ankole
+         next to White Fulani and Brown Atlas in between; PC2 separates
+         Brown Atlas from the others.
+
+  >>> R · scripts/03_pca_plots.R
+      (Short of time? scripts/Day1_all_plots.R draws every Day 1 plot,
+       QC, diversity, Ho/He and PCA, in one run instead of 01, 02 and 03.)
+      Plots d1_11 ... d1_14 (PC1-PC2, PC1-PC3, PC2-PC3, scree plot) and
+      results/tables/pca_outliers.csv.
+
+  Q8  Which PC separates taurine from zebu? Where does Ankole sit, why?
+  Q9  Is any animal far from its own breed?
+
+=====================================================================
+ CHECKPOINT · END OF DAY 1
+=====================================================================
+  breeds4      108 animals   44,801 SNPs
+  breeds4_qc   ___ animals   ______ SNPs  (expected 108 and about 33,150)
+  pruned       ___ animals   ______ SNPs
+  Different? Compare your .log files with your neighbour's.
+
+=====================================================================
+ COMMON ERRORS
+=====================================================================
+  Unrecognized flag ('--')   a space inside a flag: "-- out", "--re code"
+  plink: command not found   use ./plink, or install it (Part 0.2)
+  Permission denied          $ chmod +x plink
+  Failed to open ...         wrong folder or name: check pwd and ls
+  No people remaining        keep-file codes do not match the .fam column 1
+  Invalid chromosome code    you forgot --cow
+  --file / --bfile           --file = text PED/MAP, --bfile = binary BED/BIM/FAM
+  R: cannot open file        R is not in genomics_practical: fix the
+                             setwd() line in STEP 1 of the script

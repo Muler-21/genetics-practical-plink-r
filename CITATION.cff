@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use these course materials, please cite them as below."
+type: software
+title: "Practical Genetics with PLINK and R: a two-day hands-on course"
+abstract: >-
+  Teaching materials for a two-day practical course for bachelor students:
+  step-by-step PLINK guides, commented R scripts, a pre-course sheet and a
+  student worksheet covering genotype file formats, quality control,
+  genetic diversity, PCA, runs of homozygosity, Fst and GWAS in cattle.
+authors:
+  - family-names: "Kassa Bitew"
+    given-names: "Mulusew"
+    orcid: "https://orcid.org/0000-0001-6223-0037"
+    affiliation: "University of Molise, Italy; Department of Plant Science, College of Agriculture and Natural Resources, Debre Markos University, Ethiopia"
+repository-code: "https://github.com/Muler-21/genetics-practical-plink-r"
+url: "https://muler-21.github.io"
+keywords:
+  - PLINK
+  - R
+  - population genetics
+  - GWAS
+  - runs of homozygosity
+  - cattle
+  - teaching
+date-released: "2026-12-17"
